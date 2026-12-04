@@ -1,47 +1,52 @@
-from fastapi import FastAPI,HTTPException
-from models import Employee
-from typing import List
+import models, schemas, crud
+from fastapi import FastAPI, HTTPException, Depends
+from sqlalchemy.orm import Session
+from database import engine, sessionLocal, Base
 
-employees_db: List[Employee] = []
+Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
-# read all
-@app.get('/employees',response_model=List[Employee])
-def get_employees():
-    return employees_db
 
-# read specific
-@app.get('/employees/{emp_id}',response_model=Employee)
-def get_employee(emp_id: int):
-    for index,employee in enumerate(employees_db):
-        if employee.id == emp_id:
-            return employees_db[index]
-    raise HTTPException(status_code=404, detail='employee not found')
+def get_db():
+    db = sessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
 
-# adding
-@app.post('/employee', response_model=Employee)
-def add_employee(new_emp: Employee):
-    for employee in employees_db:
-        if employee.id == new_emp.id:
-            raise HTTPException(status_code=400, detail='employee already exists')
-    employees_db.append(new_emp)
-    return new_emp
 
-# update
-@app.put('/update_employee/{emp_id}', response_model=Employee)
-def update_employee(emp_id: int,updated_employee: Employee):
-    for index,employee in enumerate(employees_db):
-        if employee.id == emp_id:
-            employees_db[index] = updated_employee
-            return updated_employee
-    raise HTTPException(status_code=404, detail='employee not found')
+@app.post('/employees', response_model=schemas.EmployeeOut)
+def create_employee(employee: schemas.EmployeeCreate, db: Session = Depends(get_db)):
+    return crud.create_employee(db, employee)
 
-# delete
-@app.delete('delete_employee/{emp_id}')
-def delete_employee(emp_id: int):
-    for index, employee in enumerate(employees_db):
-        if employee.id == emp_id:
-            del employees_db[index]
-            return {'message': 'employee deleted successfully'}
-    raise HTTPException(status_code=404, detail='employee not found')
+
+@app.get('/employees', response_model=list[schemas.EmployeeOut])
+def get_employees(db: Session = Depends(get_db)):
+    return crud.get_employees(db)
+
+
+@app.get('/employees/{emp_id}', response_model=schemas.EmployeeOut)
+def get_employee(emp_id: int, db: Session = Depends(get_db)):
+    employee = crud.get_employee(db, emp_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="employee not found")
+    return employee
+
+
+@app.put('/employees/{emp_id}', response_model=schemas.EmployeeOut)
+def update_employee(emp_id: int, employee: schemas.EmployeeUpdate, db: Session = Depends(get_db)):
+    db_employee = crud.update_employee(db, emp_id, employee)
+    if db_employee is None:
+        raise HTTPException(status_code=404, detail="employee not found")
+    return db_employee
+
+
+@app.delete('/employees/{emp_id}', response_model=dict)
+def delete_employee(emp_id: int, db: Session = Depends(get_db)):
+    employee = crud.delete_employee(db, emp_id)
+    if employee is None:
+        raise HTTPException(status_code=404, detail="employee not found")
+    return {'detail': 'employee deleted'}
+
+
